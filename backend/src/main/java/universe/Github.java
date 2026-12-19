@@ -63,6 +63,10 @@ class Github {
   }
 
   static String token(HttpSession s) {
+    if (s.getAttribute("expires") instanceof Long end && System.currentTimeMillis() >= end) {
+      s.removeAttribute("token");
+      return null;
+    }
     return (String) s.getAttribute("token");
   }
 
@@ -80,6 +84,7 @@ record Connect(Github github, Members members, @Value("${app.origin}") String or
       throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Configure GitHub App credentials");
     String state = UUID.randomUUID().toString();
     session.setAttribute("state", state);
+    session.setAttribute("stateCreated", System.currentTimeMillis());
     res.sendRedirect(
         "https://github.com/login/oauth/authorize?client_id="
             + env("GITHUB_CLIENT_ID")
@@ -98,7 +103,10 @@ record Connect(Github github, Members members, @Value("${app.origin}") String or
       HttpServletResponse res)
       throws Exception {
     var session = req.getSession();
-    if (!state.equals(session.getAttribute("state"))) throw new ResponseStatusException(FORBIDDEN);
+    if (!state.equals(session.getAttribute("state"))
+        || !(session.getAttribute("stateCreated") instanceof Long created)
+        || System.currentTimeMillis() - created > 600000)
+      throw new ResponseStatusException(FORBIDDEN);
     session.removeAttribute("state");
     var grant =
         github.send(
@@ -132,6 +140,10 @@ record Connect(Github github, Members members, @Value("${app.origin}") String or
     members.save(m);
     Accounts.signIn(m.login, req, res);
     req.getSession().setAttribute("token", token);
+    if (grant.has("expires_in"))
+      req.getSession()
+          .setAttribute(
+              "expires", System.currentTimeMillis() + 1000L * grant.path("expires_in").asLong());
     res.sendRedirect(origin + "/?import=1");
   }
 
@@ -156,5 +168,8 @@ record Connect(Github github, Members members, @Value("${app.origin}") String or
   @PostMapping("/disconnect")
   void disconnect(HttpSession session) {
     session.removeAttribute("token");
+    Collections.list(session.getAttributeNames()).stream()
+        .filter(n -> n.startsWith("access."))
+        .forEach(session::removeAttribute);
   }
 }

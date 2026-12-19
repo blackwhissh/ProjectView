@@ -1,7 +1,6 @@
 package universe;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 import java.util.*;
 import org.junit.jupiter.api.Test;
@@ -15,7 +14,15 @@ import tools.jackson.databind.ObjectMapper;
 
 class IndexTest {
   final ObjectMapper json = new ObjectMapper();
-  final ChatModel model = mock(ChatModel.class);
+  String response;
+  int calls;
+  final ChatModel model =
+      new ChatModel() {
+        public ChatResponse call(Prompt prompt) {
+          calls++;
+          return new ChatResponse(List.of(new Generation(new AssistantMessage(response))));
+        }
+      };
   final Intelligence ai =
       new Intelligence(
           new StaticListableBeanFactory(Map.of("model", model)).getBeanProvider(ChatModel.class),
@@ -29,8 +36,7 @@ class IndexTest {
       {"kind":"Feature","name":"Unknown","detail":"No source","index":99},
       {"kind":"Unrecognized","name":"Invalid","detail":"Unsupported","index":0}]
       """;
-    when(model.call(any(Prompt.class)))
-        .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(payload)))));
+    response = payload;
     var result = ai.generate("test", Indexer.parse("cart.ts", "class CartService {}"));
     assertEquals(1, result.size());
     assertEquals("cart.ts", result.getFirst().file());
@@ -39,41 +45,52 @@ class IndexTest {
 
   @Test
   void privateIncrementalAnalysisSkipsExternalModel() {
-    var git = mock(Github.class);
+    var responses = new HashMap<String, tools.jackson.databind.JsonNode>();
+    var git =
+        new Github(json) {
+          int blobs;
+
+          @Override
+          tools.jackson.databind.JsonNode get(String path, String token) {
+            assertEquals("fixture", token);
+            if (path.contains("/blobs/")) blobs++;
+            return Objects.requireNonNull(responses.get(path), path);
+          }
+        };
     String base = "repos/sample/private", token = "fixture";
-    when(git.get(base, token))
-        .thenReturn(
-            json.readTree(
-                """
-     {"default_branch":"main","visibility":"private","private":true}
+    responses.put(
+        base,
+        json.readTree(
+            """
+     {"id":123,"default_branch":"main","visibility":"private","private":true}
      """));
-    when(git.get(base + "/commits?per_page=50", token))
-        .thenReturn(
-            json.readTree(
-                """
+    responses.put(
+        base + "/commits?per_page=50",
+        json.readTree(
+            """
      [{"sha":"abc","commit":{"author":{"name":"Sam"},"message":"add route"}}]
      """));
-    when(git.get(base + "/git/trees/abc?recursive=1", token))
-        .thenReturn(
-            json.readTree(
-                """
+    responses.put(
+        base + "/git/trees/abc?recursive=1",
+        json.readTree(
+            """
      {"tree":[{"type":"blob","path":"cart.ts","sha":"abc","size":50},{"type":"blob","path":"secret.ts","sha":"hidden","size":9}]}
      """));
-    when(git.get(base + "/languages", token)).thenReturn(json.readTree("{\"TypeScript\":50}"));
-    when(git.get(base + "/releases?per_page=15", token)).thenReturn(json.readTree("[]"));
-    when(git.get(base + "/git/blobs/abc", token))
-        .thenReturn(
-            json.valueToTree(
-                Map.of(
-                    "content",
-                    Base64.getEncoder().encodeToString("router.post('/cart', save)".getBytes()))));
+    responses.put(base + "/languages", json.readTree("{\"TypeScript\":50}"));
+    responses.put(base + "/releases?per_page=15", json.readTree("[]"));
+    responses.put(
+        base + "/git/blobs/abc",
+        json.valueToTree(
+            Map.of(
+                "content",
+                Base64.getEncoder().encodeToString("router.post('/cart', save)".getBytes()))));
     var indexer = new Indexer(git, ai);
     var report = indexer.index("sample/private", token, null);
     assertTrue(report.restricted());
     assertEquals(1, report.sampled().size());
     assertFalse(ai.ask("cart", report).sources().isEmpty());
     assertEquals(report, indexer.index("sample/private", token, report));
-    verify(git, times(1)).get(base + "/git/blobs/abc", token);
-    verifyNoInteractions(model);
+    assertEquals(1, git.blobs);
+    assertEquals(0, calls);
   }
 }

@@ -11,6 +11,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+@org.springframework.scheduling.annotation.EnableScheduling
 @SpringBootApplication
 public class Universe {
   public static void main(String[] args) {
@@ -31,6 +32,7 @@ public class Universe {
                         "/api/v1/auth/**",
                         "/api/v1/public/**",
                         "/actuator/health",
+                        "/actuator/health/**",
                         "/api/v1/github/callback",
                         "/api/v1/github/connect",
                         "/api/v1/github/webhook",
@@ -50,6 +52,11 @@ class Errors {
   ResponseEntity<?> status(ResponseStatusException e) {
     return ResponseEntity.status(e.getStatusCode())
         .body(Map.of("error", Objects.toString(e.getReason(), "Request failed")));
+  }
+
+  @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+  ResponseEntity<?> concurrentUpdate() {
+    return ResponseEntity.status(409).body(Map.of("error", "Project changed. Refresh and retry."));
   }
 
   @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)

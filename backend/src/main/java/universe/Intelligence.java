@@ -29,7 +29,7 @@ record Intelligence(ObjectProvider<ChatModel> models, ObjectMapper json) {
       var evidence = nodes.stream().limit(70).toList();
       String response =
           complete(
-              "Return only a JSON array with objects {kind,name,detail,index}. Kind must be Summary, Architecture, Feature, Persona or Use case. Include a plain-language overview, user goals, capabilities, journeys and technical explanation. Each index is a zero-based integer citing one provided finding.",
+              "Return only a JSON array with objects {kind,name,detail,index}. Kind must be Summary, Architecture, Feature, Persona, Recommendation or Use case. Include a plain-language overview, user goals, capabilities, journeys and technical explanation. Include product, test or documentation recommendations labeled as suggestions. Each index is a zero-based integer citing one provided finding.",
               Map.of("description", description, "findings", evidence));
       var result = new ArrayList<Finding>();
       for (var item : json.readTree(response)) {
@@ -37,7 +37,8 @@ record Intelligence(ObjectProvider<ChatModel> models, ObjectMapper json) {
             name = item.required("name").asString(),
             detail = item.required("detail").asString();
         int index = item.required("index").asInt(-1);
-        if (!Set.of("Summary", "Architecture", "Feature", "Persona", "Use case").contains(kind)
+        if (!Set.of("Summary", "Architecture", "Feature", "Persona", "Use case", "Recommendation")
+                .contains(kind)
             || name.isBlank()
             || name.length() > 90
             || detail.isBlank()
@@ -60,6 +61,15 @@ record Intelligence(ObjectProvider<ChatModel> models, ObjectMapper json) {
   record Answer(String text, List<Finding> sources) {}
 
   Answer ask(String question, Report report) {
+    return ask(question, report, "Simple");
+  }
+
+  Answer ask(String question, Report report, String mode) {
+    var refs = retrieve(question, report);
+    return explain(question, report, mode, refs);
+  }
+
+  List<Finding> retrieve(String question, Report report) {
     var terms =
         Arrays.stream(question.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
             .filter(
@@ -77,20 +87,24 @@ record Intelligence(ObjectProvider<ChatModel> models, ObjectMapper json) {
                         t ->
                             (n.name() + " " + n.kind() + " " + n.detail() + " " + n.file())
                                 .toLowerCase(Locale.ROOT)
-                                .contains(t.replaceFirst("s$", "")))
+                                .contains(t.replaceFirst("ies$", "y").replaceFirst("s$", "")))
                     .count();
-    var refs =
-        report.nodes().stream()
-            .filter(n -> score.applyAsInt(n) > 0)
-            .sorted(Comparator.comparingInt(score).reversed())
-            .limit(6)
-            .toList();
+    return report.nodes().stream()
+        .filter(n -> score.applyAsInt(n) > 0)
+        .sorted(Comparator.comparingInt(score).reversed())
+        .limit(6)
+        .toList();
+  }
+
+  Answer explain(String question, Report report, String mode, List<Finding> refs) {
     String text = "";
-    if (!report.restricted() && models.getIfAvailable() != null) {
+    if (!Inventory.sensitive(question) && !report.restricted() && models.getIfAvailable() != null) {
       try {
         text =
             complete(
-                "Answer the question briefly from the supplied data only. Reference evidence by file name.",
+                "Use "
+                    + mode
+                    + " explanation mode. Answer the question briefly from the supplied data only. Reference evidence by file name.",
                 Map.of(
                     "question",
                     question,

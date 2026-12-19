@@ -30,7 +30,12 @@ class Project {
   @GeneratedValue(strategy = GenerationType.UUID)
   UUID id;
 
-  String owner, repo, status;
+  String owner, repo, status, pending, slug, collection;
+  @Version long version;
+  UUID lease;
+  long due;
+  int attempts;
+  boolean authenticated;
 
   @Column(columnDefinition = "text")
   String report;
@@ -45,7 +50,29 @@ class Project {
 interface Projects extends JpaRepository<Project, UUID> {
   List<Project> findByRepo(String repo);
 
-  List<Project> findByStatus(String status);
+  @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
+  @org.springframework.data.jpa.repository.Query("select p from Project p where p.id=?1")
+  Optional<Project> lock(UUID id);
+
+  @org.springframework.data.jpa.repository.Query(
+      "select p.id from Project p where p.status='Indexing' and p.due<=?1 order by p.due,p.id")
+  List<UUID> eligible(long now, org.springframework.data.domain.Pageable page);
+
+  Optional<Project> findBySlug(String slug);
+
+  @org.springframework.data.jpa.repository.Query(
+      "select p.id as id,p.repo as repo,p.status as status,p.collection as collection from Project p where p.owner=?1 order by p.repo")
+  List<ProjectRow> rows(String owner);
+
+  interface ProjectRow {
+    UUID getId();
+
+    String getRepo();
+
+    String getStatus();
+
+    String getCollection();
+  }
 
   List<Project> findByOwnerOrderByRepo(String owner);
 

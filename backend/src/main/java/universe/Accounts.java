@@ -49,7 +49,7 @@ record Accounts(Members members, BCryptPasswordEncoder passwords) {
         "name",
         Objects.toString(m.displayName, ""),
         "connected",
-        session.getAttribute("token") != null,
+        Github.token(session) != null,
         "github",
         !env("GITHUB_CLIENT_ID").isBlank() && !env("GITHUB_CLIENT_SECRET").isBlank(),
         "slug",
