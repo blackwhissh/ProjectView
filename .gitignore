@@ -1,0 +1,14 @@
+node_modules/
+.next/
+target/
+.tools/
+.env*
+!.env.example
+*.log
+*.tsbuildinfo
+data/
+test-results/
+.idea/
+
+frontend/next-env.d.ts
+playwright-report/
