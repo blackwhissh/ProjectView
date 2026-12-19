@@ -1,0 +1,26 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: mvn -B -ntp -f backend/pom.xml verify
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: |
+          java -jar backend/target/universe-0.1.0.jar &
+          cd frontend
+          npm start &
+          curl --retry 20 --retry-connrefused --retry-delay 2 -f http://127.0.0.1:8080/actuator/health
+          npm test
