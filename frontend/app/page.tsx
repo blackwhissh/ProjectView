@@ -47,6 +47,7 @@ import {
   groups,
   colors,
 } from "./data";
+import { trace } from "./relations";
 import Galaxy from "./Galaxy";
 import Views from "./Views";
 import { Compare } from "./Insights";
@@ -98,6 +99,7 @@ export default function App() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
+    [collection, setCollection] = useState(""),
     [repos, setRepos] = useState<string[]>([]),
     [collapsed, collapse] = useState(false),
     [mobile, setMobile] = useState(false),
@@ -165,6 +167,7 @@ export default function App() {
         }
       }
     } else {
+      setCollection("");
       setList([]);
       setRepos([]);
       setP(demo);
@@ -193,24 +196,72 @@ export default function App() {
     else dialog.current?.close();
   }, [modal]);
   useEffect(() => {
-    if (p.status !== "Indexing") return;
+    if (p.id === "demo" || p.version === undefined) return;
     let active = true;
-    const timer = setInterval(async () => {
-      try {
-        const data = await api("/projects/" + p.id);
-        if (active && data.status !== "Indexing") {
-          setP(data);
-          setList(await api("/projects"));
+    const timer = setInterval(
+      async () => {
+        try {
+          if (document.hidden) return;
+          const state = await api("/projects/" + p.id + "/analysis-status");
+          if (
+            active &&
+            (state.version !== p.version || Boolean(p.locked) !== state.locked)
+          ) {
+            const data = await api("/projects/" + p.id);
+            if (!active) return;
+            if (data.locked) {
+              setModal("");
+              select(undefined);
+            }
+            setP(data);
+            setList(await api("/projects"));
+          }
+        } catch {
+          if (active && p.report?.restricted) {
+            setModal("");
+            select(undefined);
+            setP(demo);
+          }
+          if (active) setError("Unable to refresh analysis status");
         }
-      } catch {
-        if (active) setError("Unable to refresh analysis status");
-      }
-    }, 1800);
+      },
+      p.status === "Indexing" ? 1800 : 30000,
+    );
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [p.id, p.status]);
+  }, [p.id, p.status, p.version]);
+  useEffect(() => {
+    if (
+      !session.connected ||
+      p.locked ||
+      p.status !== "Updates available" ||
+      !p.report?.restricted ||
+      localStorage.getItem("auto-sync:" + p.id) !== "yes"
+    )
+      return;
+    const id = p.id;
+    let active = true;
+    const timer = setTimeout(() => {
+      if (active)
+        task(async () => {
+          await api("/projects/" + id + "/analyze", session.csrf, "POST");
+          if (active) await refresh(id);
+        });
+    }, 1000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    p.id,
+    p.status,
+    p.locked,
+    p.report?.restricted,
+    session.connected,
+    session.csrf,
+  ]);
   const change = (path: string, method = "POST", data?: unknown) =>
     api(path, session.csrf, method, data);
   async function save(suffix: string, method: string, data?: unknown) {
@@ -222,20 +273,39 @@ export default function App() {
   }
   const projectList = (
     <div className="stack">
-      {[...list, demo].map((item) => (
-        <button
-          key={item.id}
-          className="item"
-          onClick={() => task(() => choose(item.id))}
+      {list.some((row) => row.collection) && (
+        <select
+          aria-label="Collection"
+          value={collection}
+          onChange={(e) => setCollection(e.target.value)}
         >
-          <Box />
-          {item.repo}
-          <small className="ml-auto">
-            {item.id === "demo" ? "Demo" : item.status}
-          </small>
-          {item.id === p.id ? <Check /> : <ChevronRight />}
-        </button>
-      ))}
+          <option value="">All collections</option>
+          {Array.from(
+            new Set(list.map((r) => r.collection).filter(Boolean)),
+          ).map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      )}
+      {[...list, demo]
+        .filter((item) => !collection || item.collection === collection)
+        .map((item) => (
+          <button
+            key={item.id}
+            className="item"
+            onClick={() => task(() => choose(item.id))}
+          >
+            <Box />
+            {item.repo}{" "}
+            {item.collection && (
+              <span className="badge">{item.collection}</span>
+            )}
+            <small className="ml-auto">
+              {item.id === "demo" ? "Demo" : item.status}
+            </small>
+            {item.id === p.id ? <Check /> : <ChevronRight />}
+          </button>
+        ))}
       <button className="primary" onClick={startImport}>
         <Plus />
         Import project
@@ -434,7 +504,7 @@ export default function App() {
               {page === 1 ? (
                 <>
                   {projectList}
-                  <Compare list={list} />
+                  <Compare list={list} csrf={session.csrf} />
                 </>
               ) : page === 12 ? (
                 <section className="panel stack">
@@ -442,6 +512,51 @@ export default function App() {
                   {session.user ? (
                     <>
                       <p>{session.user}</p>
+                      {p.report?.restricted && session.connected && (
+                        <label className="row">
+                          <input
+                            type="checkbox"
+                            defaultChecked={
+                              localStorage.getItem("auto-sync:" + p.id) ===
+                              "yes"
+                            }
+                            onChange={(e) =>
+                              localStorage.setItem(
+                                "auto-sync:" + p.id,
+                                e.target.checked ? "yes" : "no",
+                              )
+                            }
+                          />
+                          Sync private pushes while this project is open on this
+                          device
+                        </label>
+                      )}
+                      {!isDemo && (
+                        <form
+                          className="row"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const name = new FormData(e.currentTarget).get(
+                              "collection",
+                            );
+                            task(async () => {
+                              await save("/collection", "PUT", { name });
+                              setCollection("");
+                              setList(await api("/projects"));
+                              go(1);
+                            });
+                          }}
+                        >
+                          <input
+                            name="collection"
+                            aria-label="Project collection"
+                            maxLength={48}
+                            defaultValue={p.collection || ""}
+                            placeholder="Project collection"
+                          />
+                          <button className="btn">Save collection</button>
+                        </form>
+                      )}
                       <form
                         className="row"
                         onSubmit={(e) => {
@@ -470,6 +585,7 @@ export default function App() {
                               await change("/github/disconnect");
                               setRepos([]);
                               await boot();
+                              await refresh(p.id);
                             })
                           }
                         >
@@ -557,7 +673,8 @@ export default function App() {
                 </section>
               ) : !r ? (
                 <section className="panel stack">
-                  <h2>{p.status}</h2>
+                  <h2>{p.locked ? "GitHub access required" : p.status}</h2>
+                  {p.locked && github}
                   <p>
                     {p.status === "Indexing"
                       ? "Reading the repository and mapping source evidence…"
@@ -693,18 +810,13 @@ export default function App() {
                   View on GitHub ↗
                 </a>
               )}
-              {r?.nodes
-                .filter(
-                  (n) =>
-                    n.parent === selected.name || n.name === selected.parent,
-                )
-                .slice(0, 10)
-                .map((n, i) => (
-                  <button className="item" key={i} onClick={() => inspect(n)}>
-                    {n.name}
-                    <small>{n.kind}</small>
-                  </button>
-                ))}
+              {selected.kind === "Feature" && <h2>Feature X-Ray</h2>}
+              {trace(r?.nodes || [], selected).map((n, i) => (
+                <button className="item" key={i} onClick={() => inspect(n)}>
+                  {n.name}
+                  <small>{n.kind}</small>
+                </button>
+              ))}
             </div>
           ) : modal === "Import project" ? (
             <form

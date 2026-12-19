@@ -19,6 +19,8 @@ test("overview, evidence, walkthrough and mobile", async ({ page }) => {
   await page.getByPlaceholder("Filter findings…").fill("checkout");
   await page.getByText("Secure checkout", { exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("b8cf621");
+  await expect(page.getByRole("dialog")).toContainText("Feature X-Ray");
+  await expect(page.getByRole("dialog")).toContainText("POST /checkout");
   await page.keyboard.press("Escape");
   await page.getByTitle("Demo Studio").click();
   await page.getByText("Next", { exact: true }).click();
@@ -58,6 +60,8 @@ test("live public import and private workspace boundaries", async ({
   });
   const id = await page.evaluate(() => localStorage.getItem("active"));
   await expect(page.getByText(/files analyzed/)).toBeVisible();
+  await page.getByTitle("Analytics").click();
+  await expect(page.getByText("Security observatory")).toBeVisible();
   await page.getByTitle("Demo Studio").click();
   await page.getByText("Save walkthrough").click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -70,7 +74,19 @@ test("live public import and private workspace boundaries", async ({
   await page.getByText("Ask", { exact: true }).click();
   await expect(page.getByText(/Evidence search/)).toBeVisible();
   await page.getByTitle("Publishing").click();
+  const slug = "live-" + randomUUID().slice(0, 8);
+  await page.getByLabel("Custom URL").fill(slug);
+  await page.getByLabel("Description").fill("A public demo walkthrough");
   await page.getByText("Publish showcase").click();
+  await expect(
+    page.getByText("Open public showcase", { exact: false }),
+  ).toBeVisible();
+  const card = await anon.request.get("/embed/" + slug);
+  expect(card.ok()).toBe(true);
+  expect(await card.text()).toContain("A public demo walkthrough");
+  const og = await anon.request.get("/showcase/" + slug + "/preview");
+  expect(og.headers()["content-type"]).toContain("image/png");
+  expect((await og.body()).length).toBeGreaterThan(5000);
   const showcase = await anon.newPage();
   await showcase.goto("/showcase/" + id);
   await expect(showcase.locator("h1")).toHaveText("octocat/spoon-knife");
@@ -78,7 +94,12 @@ test("live public import and private workspace boundaries", async ({
   await page.getByText("Unpublish", { exact: true }).click();
   await expect(page.getByText("Publish showcase")).toBeVisible();
   expect((await anon.request.get("/api/v1/public/" + id)).status()).toBe(404);
+  expect((await anon.request.get("/api/v1/public/" + slug)).status()).toBe(404);
   await anon.close();
+  await page.getByTitle("Settings").click();
+  await page.getByLabel("Project collection").fill("Demos");
+  await page.getByText("Save collection").click();
+  await expect(page.getByLabel("Collection", { exact: true })).toBeVisible();
   await page.getByTitle("Settings").click();
   page.once("dialog", (d) => d.accept());
   await page.getByText("Delete account").click();
@@ -105,6 +126,15 @@ test("CSRF, registration, logout, login, validation and deletion", async ({
     (await change("POST", "auth/register", { email, password })).ok(),
   ).toBeTruthy();
   expect((await me()).user).toBe(email);
+  const responses = await Promise.all(
+    Array.from({ length: 16 }, () => request.get("/api/v1/projects")),
+  );
+  expect(responses.every((r) => r.status() === 200)).toBe(true);
+  expect(
+    (
+      await change("POST", "projects/import", { repo: "x".repeat(33000) })
+    ).status(),
+  ).toBe(413);
   expect(
     (await change("POST", "projects/import", { repo: "owner/.." })).status(),
   ).toBe(400);

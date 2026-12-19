@@ -1,24 +1,22 @@
-import { notFound } from "next/navigation";
 import Tour from "./Tour";
-import { cache } from "react";
-type Props = { params: Promise<{ id: string }> };
-const load = cache(async (id: string) => {
-  if (!/^[a-f0-9-]{36}$/.test(id)) notFound();
-  const response = await fetch(
-    (process.env.API_ORIGIN || "http://127.0.0.1:8080") +
-      "/api/v1/public/" +
-      id,
-    { cache: "no-store" },
-  );
-  if (!response.ok) notFound();
-  return response.json();
-});
+import { load, Props, tint } from "../load";
 export async function generateMetadata({ params }: Props) {
   const p = await load((await params).id);
   return {
     title: p.repo,
     description: p.description,
-    openGraph: { title: p.repo, description: p.description },
+    metadataBase: new URL(process.env.APP_ORIGIN || "http://127.0.0.1:3000"),
+    openGraph: {
+      title: p.repo,
+      description: p.description,
+      images: [
+        {
+          url: "/showcase/" + (await params).id + "/preview",
+          width: 1200,
+          height: 630,
+        },
+      ],
+    },
   };
 }
 export default async function Page({ params }: Props) {
@@ -29,7 +27,7 @@ export default async function Page({ params }: Props) {
         <span className="logo" />
         Project Universe
       </div>
-      <section className="panel stack" style={{ borderColor: p.theme }}>
+      <section className="panel stack" style={{ borderColor: tint(p.theme) }}>
         <h1>{p.repo}</h1>
         <p>{p.description}</p>
         <small>{Object.keys(p.languages).join(" · ")}</small>

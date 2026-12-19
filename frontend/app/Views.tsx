@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Impact } from "./Insights";
+import Publishing from "./Publishing";
+import { Impact, Observatory } from "./Insights";
 import dynamic from "next/dynamic";
 import { Project, Report, Finding, Answer, title } from "./data";
 import {
@@ -54,7 +55,8 @@ export default function Views({
       p.chat || [],
     ),
     [step, setStep] = useState(0),
-    [theme, setTheme] = useState("violet"),
+    [audience, setAudience] = useState("Simple"),
+    [offset, setOffset] = useState(0),
     [limit, more] = useState(36);
   const demo = p.id === "demo",
     nodes = r.nodes,
@@ -62,14 +64,17 @@ export default function Views({
       .filter((n) => ["Feature", "Persona", "Use case"].includes(n.kind))
       .slice(0, 10);
   const [steps, setSteps] = useState(
-    p.tour?.some((name) => nodes.some((n) => n.name === name))
-      ? p.tour.filter((name) => nodes.some((n) => n.name === name))
-      : (defaultSteps.length ? defaultSteps : nodes.slice(0, 6)).map(
-          (n) => n.name,
-        ),
+    p.tour?.some((name) => nodes.some((n) => n.id === name || n.name === name))
+      ? p.tour.filter((name) =>
+          nodes.some((n) => n.id === name || n.name === name),
+        )
+      : (defaultSteps.length
+          ? defaultSteps
+          : nodes.filter((n) => n.kind !== "Review").slice(0, 6)
+        ).map((n) => n.id || n.name),
   );
   const tour = steps
-    .map((s) => nodes.find((n) => n.name === s))
+    .map((s) => nodes.find((n) => (n.id || n.name) === s || n.name === s))
     .filter((n): n is Finding => !!n);
   useEffect(() => {
     if (page === 2 && document.createElement("canvas").getContext("webgl2")) {
@@ -115,7 +120,7 @@ export default function Views({
             },
           },
         ]);
-      } else await save("/ask", "POST", { question: q });
+      } else await save("/ask", "POST", { question: q, mode: audience });
       setQuestion("");
     });
   }
@@ -123,6 +128,26 @@ export default function Views({
     return (
       <div className="panel stack">
         <h2>Ask about {title(p)}</h2>
+        {!demo && !r.restricted && (
+          <label className="row">
+            AI explanation style
+            <select
+              value={audience}
+              onChange={(e) => setAudience(e.target.value)}
+            >
+              {[
+                "Simple",
+                "Business",
+                "Technical",
+                "Developer",
+                "Investor",
+                "Product",
+              ].map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <p>
           {demo
             ? "Demo answers use local evidence search."
@@ -213,10 +238,15 @@ export default function Views({
             </div>
           ))}
         </div>
+        <Observatory r={r} inspect={inspect} />
         <div className="panel stack">
           <h2>Contributors in recent commits</h2>
           {authors.map((a) => (
-            <div key={a}>
+            <div key={a} className="row">
+              <progress
+                max={r.events.length}
+                value={r.events.filter((e) => e.author === a).length}
+              />
               {a} · {r.events.filter((e) => e.author === a).length}
             </div>
           ))}
@@ -244,10 +274,34 @@ export default function Views({
           <section className="panel stack">
             <h2>Snapshots</h2>
             {p.history.map((s) => (
-              <p key={s.created}>
+              <div key={s.created} className="stack">
                 {s.sha.slice(0, 8)} · {s.files} files ·{" "}
                 {new Date(s.created).toLocaleString()}
-              </p>
+                {s.changed && (
+                  <details>
+                    <summary>
+                      Sample changes · {s.changed.length} new or changed files ·{" "}
+                      {s.absent?.length} no longer sampled
+                    </summary>
+                    <p>
+                      These differences reflect sampled files and inferred
+                      findings. Up to 50 additions and removals are listed.
+                    </p>
+                    {s.changed.map((v) => (
+                      <p key={v}>Changed · {v}</p>
+                    ))}
+                    {s.absent?.map((v) => (
+                      <p key={v}>Absent · {v}</p>
+                    ))}
+                    {s.added?.map((v) => (
+                      <p key={v}>+ {v}</p>
+                    ))}
+                    {s.removed?.map((v) => (
+                      <p key={v}>− {v}</p>
+                    ))}
+                  </details>
+                )}
+              </div>
             ))}
           </section>
         )}
@@ -293,7 +347,9 @@ export default function Views({
                   aria-label="Remove step"
                   className="ml-auto"
                   onClick={() => {
-                    setSteps(tour.filter((_, k) => k !== i).map((n) => n.name));
+                    setSteps(
+                      tour.filter((_, k) => k !== i).map((n) => n.id || n.name),
+                    );
                     setStep(0);
                   }}
                 >
@@ -312,9 +368,13 @@ export default function Views({
                 Add a step
               </option>
               {nodes
-                .filter((n) => !steps.includes(n.name))
+                .filter(
+                  (n) => n.kind !== "Review" && !steps.includes(n.id || n.name),
+                )
                 .map((n, i) => (
-                  <option key={i}>{n.name}</option>
+                  <option key={i} value={n.id || n.name}>
+                    {n.name} · {n.file}
+                  </option>
                 ))}
             </select>
           )}
@@ -339,60 +399,7 @@ export default function Views({
       <p>No walkthrough steps available.</p>
     );
   if (page === 11)
-    return (
-      <section className="panel stack">
-        <h2>Public showcase</h2>
-        {demo ? (
-          <button className="primary" onClick={startImport}>
-            Import a project to publish
-          </button>
-        ) : r.restricted ? (
-          <p>Publishing is disabled for private repositories.</p>
-        ) : (
-          <>
-            <p>
-              Share the repository name, description, languages and saved tour
-              findings (or up to 30 features). Source files and chats remain
-              hidden. Review inferred details before publishing.
-            </p>
-            <select
-              aria-label="Theme"
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
-            >
-              <option>violet</option>
-              <option>blue</option>
-              <option>teal</option>
-            </select>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                task(() => save("/publish", "PUT", { visible: true, theme }))
-              }
-            >
-              {p.published ? "Update showcase" : "Publish showcase"}
-            </button>
-            {p.published && (
-              <>
-                <a href={"/showcase/" + p.id} target="_blank">
-                  Open public showcase ↗
-                </a>
-                <button
-                  onClick={() =>
-                    task(() =>
-                      save("/publish", "PUT", { visible: false, theme }),
-                    )
-                  }
-                >
-                  Unpublish
-                </button>
-              </>
-            )}
-          </>
-        )}
-      </section>
-    );
+    return <Publishing {...{ p, r, busy, task, save, startImport }} />;
   const map = page === 2 || page === 6;
   return (
     <>
@@ -400,13 +407,19 @@ export default function Views({
         <input
           placeholder="Filter findings…"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setOffset(0);
+            setQuery(e.target.value);
+          }}
         />
         {map && (
           <select
             aria-label="Category"
             value={kind}
-            onChange={(e) => setKind(e.target.value)}
+            onChange={(e) => {
+              setOffset(0);
+              setKind(e.target.value);
+            }}
           >
             <option value="">All categories</option>
             {Array.from(new Set(nodes.map((n) => n.kind))).map((k) => (
@@ -434,22 +447,38 @@ export default function Views({
                 {mode === "3D" ? (
                   <Universe
                     name={title(p)}
-                    items={items.slice(0, 30)}
+                    items={items.slice(offset, offset + 30)}
                     inspect={inspect}
                   />
                 ) : (
                   <Diagram
-                    key={kind + query}
+                    key={kind + query + offset}
                     name={title(p)}
-                    items={items.slice(0, 30)}
+                    items={items.slice(offset, offset + 30)}
                     inspect={inspect}
                   />
                 )}
               </div>
-              <small>
-                Mapping the first 30 matches. Select a node for evidence, drag
-                to move and scroll to zoom.
-              </small>
+              <div className="row">
+                <button
+                  className="btn"
+                  disabled={offset === 0}
+                  onClick={() => setOffset(offset - 30)}
+                >
+                  Previous
+                </button>
+                <small>
+                  {offset + 1}–{Math.min(offset + 30, items.length)} of{" "}
+                  {items.length} · Select a node to inspect evidence.
+                </small>
+                <button
+                  className="btn"
+                  disabled={items.length <= offset + 30}
+                  onClick={() => setOffset(offset + 30)}
+                >
+                  Next
+                </button>
+              </div>
             </>
           )}
           {page === 6 && <Impact nodes={nodes} inspect={inspect} />}

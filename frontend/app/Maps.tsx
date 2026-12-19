@@ -1,5 +1,6 @@
 import { ReactFlow, Background, Controls } from "@xyflow/react";
 import { Finding, colors, groups } from "./data";
+import { owner } from "./relations";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Stars, Line } from "@react-three/drei";
 import { useReducedMotion } from "framer-motion";
@@ -43,8 +44,8 @@ function color(n: Finding) {
   return colors[groups.indexOf(n.kind)] || "#aaaac2";
 }
 function parent(items: Finding[], n: Finding) {
-  const related = items.filter((x) => x.name === n.parent && x !== n);
-  return items.indexOf(related.find((x) => x.file === n.file) || related[0]);
+  const source = owner(items, n);
+  return source ? items.indexOf(source) : -1;
 }
 export function Diagram({ items, inspect, name }: Props) {
   const reduce = useReducedMotion();

@@ -1,4 +1,5 @@
 export type Finding = {
+  id?: string;
   kind: string;
   name: string;
   detail: string;
@@ -28,13 +29,35 @@ export type Report = {
   nodes: Finding[];
   events: EventItem[];
 };
-export type Row = { id: string; repo: string; status: string };
+export type Row = {
+  id: string;
+  repo: string;
+  status: string;
+  collection?: string;
+};
 export type Project = Row & {
   report?: Report;
   tour?: string[];
   published?: boolean;
+  locked?: boolean;
+  slug?: string;
+  version?: number;
+  publication?: {
+    theme: string;
+    description: string;
+    languages: Record<string, number>;
+    highlights: unknown[];
+  };
   chat?: { question: string; answer: Answer }[];
-  history?: { created: number; sha: string; files: number }[];
+  history?: {
+    created: number;
+    sha: string;
+    files: number;
+    changed?: string[];
+    absent?: string[];
+    added?: string[];
+    removed?: string[];
+  }[];
 };
 export type Session = {
   csrf: string;
