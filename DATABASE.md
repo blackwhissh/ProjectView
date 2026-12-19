@@ -1,6 +1,6 @@
 # Storage
 
-Flyway applies backend/src/main/resources/db/migration in version order. Hibernate validates the result. The local profile uses H2 in PostgreSQL compatibility mode. Production uses PostgreSQL.
+Flyway applies backend/src/main/resources/db/migration in version order. Hibernate validates the result. V3 adds project versioning, worker leases, pending changes, collection names, unique showcase aliases and an expiring webhook receipt table. The local profile uses H2 in PostgreSQL compatibility mode. Production uses PostgreSQL.
 
 * member_account has an immutable login identifier, unique optional email, BCrypt digest, display name and unique optional GitHub ID.
 * project belongs to an account and is unique per owner and repository. It includes a status and JSON text for the latest report, tour and explicit publication.

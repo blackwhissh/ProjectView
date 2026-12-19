@@ -1,8 +1,20 @@
 # Progress
-0. Started with only the master plan. Windows, Java 21.0.10 on PATH, Maven 3.9.9, Node 22.14, Git 2.48.1, Docker 28.1.1 with engine offline. Target local JDK 25 and embedded development storage plus PostgreSQL and Redis for deployment.
+## Current release assessment
 
-1–3. Frontend tokens and build setup installed. Java foundation compiles. Session, account, migration and storage code added. Runtime and UI verification pending.
-4–5. Implemented GitHub App user authorization and bounded REST indexing. Needs live validation. Webhook automation pending.
+The optimized application runs locally. The production container profile has been exercised on an isolated loopback deployment. Hosted release approval remains open. This section supersedes the earlier preview assessment below.
+
+| Milestone | Implementation and evidence | Remaining limits |
+| --- | --- | --- |
+| Identity and persistence | PostgreSQL, Redis sessions, shared request counters, migration V3 and project collections. The session survived an API restart. A restored database contained a test account. | The gateway must enforce per-client quotas. Production traffic, recovery at scale and TLS termination need environment-specific tests. |
+| GitHub and indexing | Public import tested against octocat/Spoon-Knife. Public visibility and private commit access checks use repository IDs. Webhook deduplication, branch checks, leased work, automatic public retries, private update notices and optional active-session private sync. | GitHub App installation, real signed delivery and private revocation need live credentials. Private background work requires an authorized session. The picker is paginated only on the provider side. |
+| Project knowledge | npm and Python declarations, Maven coordinates, selected npm lockfile versions and licenses, credential redaction and debug flags. File-qualified finding IDs, filtered traces, paged diagrams and change summaries for the most recent ten snapshots. | Static coverage remains bounded. Relationship inference and legacy names can be ambiguous. No live vulnerability advisory feed or exhaustive security audit. |
+| Intelligence | Audience modes, comparison questions, recommendation suggestions, contributor activity by day and dependency impact exploration. Private and mixed comparisons stay local. | AI output validation was exercised with a fixture. A live provider, answer quality, streaming, full code ownership, advanced simulation and deeper digital twin modeling remain open. |
+| Presentation | Persistent tours, slug routes, custom descriptions, opt-in content controls, embedded cards and dynamic PNG previews verified through the public and anonymous browser flow. | External social crawler caching and real host metadata need staging checks. |
+| Operational checks | Seven Java tests passed on Windows and inside Linux containers. Four Playwright tests passed against Compose including an oversized payload check, 16 concurrent project reads and a live public import. npm audit reported zero advisories in the production dependency tree. | The CI workflow is configured. No remote CI run, release target, production monitoring integration, formal review or public deployment was verified. |
+
+### Environment and earlier checkpoints
+
+The initial workspace contained only the plan. Java 21 was on PATH. The application uses a workspace-local JDK 25, Maven 3.9.9, Node 22.14, Git 2.48.1 and Docker 28.1.1. Docker Desktop was started for the production-profile tests. One sandbox test worker stalled during JVM agent startup. The host and Docker runs completed successfully.
 
 ## Local preview verification
 

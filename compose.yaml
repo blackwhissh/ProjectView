@@ -13,14 +13,23 @@ services:
       retries: 20
   redis:
     image: redis:7-alpine
-    command: ["redis-server","--save","","--appendonly","no"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set a Redis password}
+    command: ["sh","-ec",'exec redis-server --save "" --appendonly no --requirepass "$$REDIS_PASSWORD"']
+    healthcheck:
+      test: ["CMD-SHELL",'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep PONG']
+      interval: 5s
+      retries: 20
   api:
     build: backend
+    restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: production
       DB_URL: jdbc:postgresql://db:5432/universe
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: ${SECURE_COOKIES:-true}
       APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3000}
       GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
@@ -33,11 +42,14 @@ services:
       db:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
   web:
     build: frontend
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3000}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
       - api
 volumes:

@@ -12,3 +12,23 @@ Run `npm run build` inside frontend. With both services listening on 127.0.0.1 a
 * A separate PostgreSQL 17 smoke test used an isolated cluster, checked API health and restored a schema dump to a second database. Both Flyway migrations were present after restore. A production-sized data restore remains untested.
 
 See PROGRESS.md for the latest results and exclusions.
+
+## Production profile verification
+
+Create a private .tools/check.env with random POSTGRES_PASSWORD and REDIS_PASSWORD values, WEB_PORT=3300, APP_ORIGIN=http://127.0.0.1:3300 and SECURE_COOKIES=false. Use the same values for the same database volume. Keep the environment file out of Git. The production-stack CI job shows how to generate fresh values on a disposable runner.
+
+From the repository root in PowerShell run
+
+```powershell
+docker compose --env-file .tools/check.env -p universecheck up --build -d
+curl.exe --retry 30 --retry-all-errors --retry-delay 2 -fsS -o NUL http://127.0.0.1:3300/api/v1/auth/me
+$env:TEST_ORIGIN="http://127.0.0.1:3300"
+Set-Location frontend
+npm ci
+npm test
+Set-Location ..
+./scripts/verify-recovery.ps1
+docker compose --env-file .tools/check.env -p universecheck down
+```
+
+Set LIVE_GITHUB=1 to include the public repository round trip. The recovery script requires PowerShell 7, restarts the isolated API, checks its existing signed-in session and restores a PostgreSQL dump into a unique temporary database. It intentionally refuses a web binding other than 127.0.0.1:3300. The comparison test uses two fixtures. The API smoke test exercises 16 concurrent authenticated reads and oversized input rejection. This is not a capacity benchmark.

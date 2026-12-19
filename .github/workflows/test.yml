@@ -24,3 +24,30 @@ jobs:
           npm start &
           curl --retry 20 --retry-connrefused --retry-delay 2 -f http://127.0.0.1:8080/actuator/health
           npm test
+  production-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Create isolated configuration
+        run: |
+          mkdir -p .tools
+          umask 077
+          printf 'POSTGRES_PASSWORD=%s\nREDIS_PASSWORD=%s\nWEB_PORT=3300\nAPP_ORIGIN=http://127.0.0.1:3300\nSECURE_COOKIES=false\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .tools/check.env
+      - name: Build and verify services
+        run: |
+          docker compose --env-file .tools/check.env -p universecheck up --build -d
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 -o /dev/null http://127.0.0.1:3300/api/v1/auth/me
+          cd frontend
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          TEST_ORIGIN=http://127.0.0.1:3300 npm test
+      - name: Verify Redis sessions and database restore
+        shell: pwsh
+        run: ./scripts/verify-recovery.ps1
+      - name: Stop verification services
+        if: always()
+        run: docker compose --env-file .tools/check.env -p universecheck down
